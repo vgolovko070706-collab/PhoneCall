@@ -69,6 +69,19 @@ final class WebBrowser {
     /** Страница сейчас во весь экран (видео). */
     private static volatile boolean fullscreen = false;
     private static final String EDIT_MARK = "__phonecall_edit:";
+    /** Сообщения самотеста со страницы (console.log) — всегда в лог игры. */
+    static final String TEST_MARK = "__phonecall_test:";
+
+    /** Для разработки: файлы в папке игры отключают части браузера (чтобы найти, что мешает сайту). */
+    private static boolean devFlag(String name) {
+        try {
+            return java.nio.file.Files.exists(Minecraft.getInstance().gameDirectory.toPath().resolve("phonecall-dev-" + name + ".flag"));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static boolean noTouch, noVolume, noUaOverride;
     /** Скрипт на каждой странице: сообщает в консоль, когда фокус в поле ввода и когда вышел из него. */
     private static final String FOCUS_JS = "(function(){if(window.__phonecallFocus)return;window.__phonecallFocus=1;"
             + "function ed(e){if(!e)return false;if(e.isContentEditable)return true;var t=(e.tagName||'').toLowerCase();"
@@ -128,7 +141,27 @@ final class WebBrowser {
     private static double appliedVolume = -1;
     private static long lastVolumeJs = 0;
 
+    /**
+     * Громкость без подмены свойств страницы: звук видео идёт через Web Audio (GainNode). Свойство volume сайт видит
+     * настоящее. Только для своего или blob:-видео (YouTube и т. п. через MSE): чужое без CORS Web Audio глушит.
+     */
+    private static String volumeJsAudio(double f) {
+        return "(function(f){try{var s=window.__pcVol;if(!s){var C=window.AudioContext||window.webkitAudioContext;if(!C)return;"
+                + "s=window.__pcVol={f:1,c:null,g:null,w:new WeakSet(),a:function(e){if(s.w.has(e)||s.f>0.999&&!s.c)return;"
+                + "var u=e.currentSrc||e.src||'';if(!u)return;var ok=u.indexOf('blob:')==0||u.indexOf('data:')==0||e.crossOrigin!=null;"
+                + "if(!ok){try{ok=new URL(u,location.href).origin==location.origin;}catch(x){}}s.w.add(e);if(!ok)return;"
+                + "if(!s.c){s.c=new C();s.g=s.c.createGain();s.g.gain.value=s.f;s.g.connect(s.c.destination);}"
+                + "try{s.c.createMediaElementSource(e).connect(s.g);}catch(x){}if(s.c.state=='suspended')s.c.resume();}};"
+                + "['play','playing'].forEach(function(n){document.addEventListener(n,function(ev){"
+                + "if(ev.target instanceof HTMLMediaElement)s.a(ev.target);},true);});}"
+                + "s.f=f;if(s.g)s.g.gain.value=f;document.querySelectorAll('video,audio').forEach(function(e){if(!e.paused)s.a(e);});"
+                + "}catch(e){}})(" + String.format(java.util.Locale.ROOT, "%.4f", f) + ");";
+    }
+
+    private static boolean webAudio;
+
     private static String volumeJs(double f) {
+        if (webAudio) return volumeJsAudio(f);
         return "(function(f){try{var s=window.__pcVol;if(!s){var P=HTMLMediaElement.prototype,"
                 + "d=Object.getOwnPropertyDescriptor(P,'volume');if(!d||!d.set)return;var m=new WeakMap();"
                 + "s=window.__pcVol={f:1,r:function(e){return d.get.call(e);},a:function(e){var v=m.get(e);if(v===undefined){v=d.get.call(e);m.set(e,v);}"
@@ -145,7 +178,7 @@ final class WebBrowser {
 
     /** Громкость во все фреймы страницы (вызывать на потоке AWT, там работает Chromium). */
     private static void applyVolume(CefBrowser br) {
-        if (br == null) return;
+        if (br == null || noVolume) return;
         String js = volumeJs(volume);
         try {
             for (String id : br.getFrameIdentifiers()) {
@@ -302,13 +335,20 @@ final class WebBrowser {
             });
             CefSettings s = b.getCefSettings();
             s.windowless_rendering_enabled = true;
-            s.user_agent = USER_AGENT;
+            if (!devFlag("desktopua")) s.user_agent = USER_AGENT;
             s.locale = "ru";
             s.cache_path = cache.toAbsolutePath().toString();
             s.persist_session_cookies = true;
             s.log_severity = CefSettings.LogSeverity.LOGSEVERITY_WARNING;
             s.log_file = dir.resolve("cef.log").toAbsolutePath().toString();
             b.addJcefArgs("--autoplay-policy=no-user-gesture-required");
+            noTouch = devFlag("notouch");
+            noVolume = devFlag("novolume");
+            noUaOverride = devFlag("nouaoverride");
+            webAudio = devFlag("webaudio");
+            if (devFlag("swdecode")) b.addJcefArgs("--disable-accelerated-video-decode");
+            PhoneCallClient.LOGGER.info("PhoneCall browser: dev flags notouch=" + noTouch + " novolume=" + noVolume
+                    + " webaudio=" + webAudio);
 
             app = b.build();
             client = app.createClient();
@@ -330,6 +370,10 @@ final class WebBrowser {
                     if (consoleLogged < 8 && VideoLink.debugEnabled()) {
                         consoleLogged++;
                         PhoneCallClient.LOGGER.info("PhoneCall browser console: " + message);
+                    }
+                    if (message != null && message.startsWith(TEST_MARK)) {
+                        PhoneCallClient.LOGGER.info("PhoneCall browser page: " + message.substring(TEST_MARK.length()));
+                        return true;
                     }
                     if (message != null && message.startsWith(EDIT_MARK)) {
                         pageEditing = message.endsWith("1");
@@ -357,7 +401,7 @@ final class WebBrowser {
                 @Override
                 public void onLoadEnd(CefBrowser br, CefFrame frame, int httpStatusCode) {
                     if (frame != null && frame.isMain()) br.executeJavaScript(FOCUS_JS, br.getURL(), 0);
-                    if (frame != null) frame.executeJavaScript(volumeJs(volume), frame.getURL(), 0);
+                    if (frame != null && !noVolume) frame.executeJavaScript(volumeJs(volume), frame.getURL(), 0);
                     if (frame != null && frame.isMain()) touchMode(br);
                 }
             });
@@ -678,11 +722,27 @@ final class WebBrowser {
      * (как «режим устройства» в DevTools Chrome). Без этого мобильные сайты, которые листаются только пальцем
      * (YouTube Shorts, карусели), не листаются. Вызывать на потоке Chromium (AWT).
      */
+    /**
+     * Полная маскировка под Android-телефон. Одной строки User-Agent мало: Chromium всё равно сообщает сайтам
+     * «Windows» (navigator.platform, navigator.userAgentData и заголовки Sec-CH-UA), и защита YouTube от ботов
+     * из-за этого обрывает каждое видео на 59-й секунде («Что-то пошло не так», проверено 2026-12-11).
+     */
+    private static final String UA_OVERRIDE = "{\"userAgent\":\"" + USER_AGENT + "\","
+            + "\"acceptLanguage\":\"ru-RU,ru;q=0.9,en;q=0.8\",\"platform\":\"Linux armv81\","
+            + "\"userAgentMetadata\":{\"brands\":[{\"brand\":\"Chromium\",\"version\":\"146\"},"
+            + "{\"brand\":\"Google Chrome\",\"version\":\"146\"},{\"brand\":\"Not-A.Brand\",\"version\":\"24\"}],"
+            + "\"fullVersionList\":[{\"brand\":\"Chromium\",\"version\":\"146.0.7680.179\"},"
+            + "{\"brand\":\"Google Chrome\",\"version\":\"146.0.7680.179\"},{\"brand\":\"Not-A.Brand\",\"version\":\"24.0.0.0\"}],"
+            + "\"fullVersion\":\"146.0.7680.179\",\"platform\":\"Android\",\"platformVersion\":\"14.0.0\","
+            + "\"architecture\":\"\",\"model\":\"Pixel 8\",\"mobile\":true,\"bitness\":\"\",\"wow64\":false}}";
+
     private static void touchMode(CefBrowser br) {
         try {
             CefDevToolsClient d = devtools;
             if (d == null || d.isClosed()) devtools = d = br.getDevToolsClient();
             if (d == null) return;
+            if (!noUaOverride) devtoolsCall(d, "Emulation.setUserAgentOverride", UA_OVERRIDE);
+            if (noTouch) return;
             devtoolsCall(d, "Emulation.setTouchEmulationEnabled", "{\"enabled\":true,\"maxTouchPoints\":5}");
             devtoolsCall(d, "Emulation.setEmitTouchEventsForMouse", "{\"enabled\":true,\"configuration\":\"mobile\"}");
         } catch (Throwable t) {

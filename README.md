@@ -74,7 +74,7 @@
 ## 🚀 Установка
 
 **Игроку**
-1. Скачайте `phonecall-0.10.0.jar` со страницы [релизов](https://github.com/vgolovko070706-collab/PhoneCall/releases/latest).
+1. Скачайте `phonecall-0.10.1.jar` со страницы [релизов](https://github.com/vgolovko070706-collab/PhoneCall/releases/latest).
 2. Положите его в `%APPDATA%\.minecraft\mods` вместе с Fabric API и Plasmo Voice.
 3. Один раз в игре: клавиша **V** → вкладка **Activation** → включите активацию **Groups**.
 
@@ -195,7 +195,7 @@ video:
 Нужен **JDK 25**.
 
 ```bash
-cd mod     && ./gradlew build   # → mod/build/libs/phonecall-0.10.0.jar
+cd mod     && ./gradlew build   # → mod/build/libs/phonecall-0.10.1.jar
 cd plugin  && ./gradlew build   # → plugin/build/libs/PhoneCallVideo-0.2.1.jar
 ```
 
@@ -250,7 +250,7 @@ to the screen (J), you can walk with the phone menu open and look around while h
 frames only between players who accepted the same call. It never decodes or stores frames and has
 per-player limits for frame rate, frame size and bandwidth (see `config.yml`).
 
-Install: put `phonecall-0.10.0.jar` with Fabric API and Plasmo Voice into `mods`; put
+Install: put `phonecall-0.10.1.jar` with Fabric API and Plasmo Voice into `mods`; put
 `PhoneCallVideo-0.2.1.jar` into the server's `plugins`. Build with JDK 25: `./gradlew build` in `mod/` and `plugin/`.
 
 Author: **Evnuh (egrytygh)**. License: MIT.

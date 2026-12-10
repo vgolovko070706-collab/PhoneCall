@@ -12,7 +12,7 @@ import java.nio.file.Path;
  * крутит колесо, прокручивает скриптом, печатает запрос в Google с клавиатуры и жмёт Enter, делает снимки и закрывает игру.
  */
 final class BrowserTest {
-    private static boolean checked = false, enabled = false;
+    private static boolean checked = false, enabled = false, yt = false;
     private static int t = 0;
     private static int readyAt = -1;
 
@@ -23,7 +23,8 @@ final class BrowserTest {
         if (!checked) {
             checked = true;
             enabled = Files.exists(flag(mc));
-            if (enabled) PhoneCallClient.LOGGER.info("PhoneCall browser test: enabled");
+            yt = Files.exists(mc.gameDirectory.toPath().resolve("phonecall-yttest.flag"));
+            if (enabled) PhoneCallClient.LOGGER.info("PhoneCall browser test: enabled" + (yt ? " (YouTube playback)" : ""));
         }
         if (!enabled || mc.player == null) return enabled;
         t++;
@@ -45,12 +46,17 @@ final class BrowserTest {
             if (WebBrowser.ready()) {
                 readyAt = t;
                 PhoneCallClient.LOGGER.info("PhoneCall browser test: ready after " + (t - 40) / 20 + " s");
-                WebBrowser.navigate("https://ru.wikipedia.org/wiki/Minecraft");
+                WebBrowser.navigate(yt ? "https://m.youtube.com/results?search_query=minecraft+music+1+hour"
+                        : "https://ru.wikipedia.org/wiki/Minecraft");
             }
             return true;
         }
         if (readyAt < 0) return true;
         int r = t - readyAt;
+        if (yt) {
+            ytTick(mc, r);
+            return true;
+        }
         switch (r) {
             case 240 -> {
                 log();
@@ -197,6 +203,33 @@ final class BrowserTest {
             default -> { }
         }
         return true;
+    }
+
+    /** Обычное видео на YouTube 2,5 минуты: каждые 5 с в лог время, ошибки плеера и видео (ищем «Что-то пошло не так»). */
+    private static void ytTick(Minecraft mc, int r) {
+        if (r == 200) {
+            log();
+            WebBrowser.executeJs("var a=document.querySelector('a[href*=\\\"/watch?v=\\\"]');"
+                    + "console.log('__phonecall_test:open '+(a?a.href:'none'));if(a)location.href=a.href;");
+        } else if (r >= 260 && r % 100 == 60) {
+            WebBrowser.executeJs("(function(){if(!window.__pcT){window.__pcT=1;document.addEventListener('error',function(ev){"
+                    + "var t=ev.target;if(t&&t.tagName==='VIDEO')console.log('__phonecall_test:video error event '"
+                    + "+(t.error?t.error.code+'/'+t.error.message:'?'));},true);}"
+                    + "var v=document.querySelector('video');"
+                    + "var e=document.querySelector('ytm-player-error-message-renderer,.player-error-message-container,.ytp-error,.player-error');"
+                    + "console.log('__phonecall_test:yt t='+(v?v.currentTime.toFixed(1):'-')+' paused='+(v?v.paused:'-')"
+                    + "+' rs='+(v?v.readyState:'-')+' err='+(v&&v.error?v.error.code+'/'+v.error.message:'-')"
+                    + "+' size='+(v?v.videoWidth+'x'+v.videoHeight:'-')+' src='+(v?(v.currentSrc||'').slice(0,20):'-')"
+                    + "+' ad='+!!document.querySelector('.ad-showing,ytm-promoted-sparkles-web-renderer,.ytp-ad-player-overlay')"
+                    + "+' ui='+(e?e.innerText.replace(/\\s+/g,' ').slice(0,90):'-')+' url='+location.pathname+location.search.slice(0,16));})();");
+        }
+        switch (r) {
+            case 400, 1100, 1400, 2400, 3200 -> shot(mc);
+            case 1150 -> PhoneScreen.setLandscape(true);    // как смотрит игрок: горизонтально
+            case 2450 -> PhoneScreen.setLandscape(false);
+            case 3300 -> finish(mc);
+            default -> { }
+        }
     }
 
     /** Включён ли в игре ввод текста (SDL), без него буквы с клавиатуры не приходят. */
