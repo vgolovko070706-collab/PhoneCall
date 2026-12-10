@@ -55,8 +55,7 @@ public final class PhonePose {
         Set<Integer> ids = new HashSet<>();
         if ((call && CallState.camMode != CallState.CamMode.OFF) || app) {
             ids.add(mc.player.getId());
-            // с телефоном в руке человек стоит к нему лицом: тело поворачиваем туда же, куда смотрит голова
-            mc.player.setYBodyRot(mc.player.getYHeadRot());
+            // тело не поворачиваем за головой: телефон держится перед телом, а голова в кадре крутится сама
         }
         for (AbstractClientPlayer p : mc.level.players()) {
             if (call && p != mc.player && CallState.camOn(p.getGameProfile().name())) ids.add(p.getId());
@@ -65,12 +64,13 @@ public final class PhonePose {
     }
 
     /**
-     * Углы руки модели [xRot, yRot, zRot]. pitchDeg: наклон головы, headYawRad: поворот головы относительно тела.
+     * Углы руки модели [xRot, yRot, zRot]. Рука с телефоном привязана к телу, а не к голове: когда игрок
+     * смотрит по сторонам или вверх-вниз, камера остаётся на месте, а в кадре поворачивается его голова.
      * Без качания при ходьбе и «дыхания»: рука держит телефон ровно, и видео не покачивается.
      */
-    private static void armAngles(float pitchDeg, float headYawRad, boolean right, int zoom, float[] out) {
-        out[0] = -(float) (Math.PI / 2) - lift(zoom) + pitchDeg * Mth.DEG_TO_RAD * 0.5F;
-        out[1] = (right ? -0.16F : 0.16F) + headYawRad; // кисть чуть к центру
+    private static void armAngles(boolean right, int zoom, float[] out) {
+        out[0] = -(float) (Math.PI / 2) - lift(zoom);
+        out[1] = right ? -0.16F : 0.16F; // кисть чуть к центру
         out[2] = 0.0F;
     }
 
@@ -112,7 +112,7 @@ public final class PhonePose {
         }
         int zoom = s.id == localId ? Settings.zoom : REMOTE_ZOOM;
         float[] a = new float[3];
-        armAngles(s.xRot, s.yRot * Mth.DEG_TO_RAD, right, zoom, a);
+        armAngles(right, zoom, a);
         arm.xRot = a[0];
         arm.yRot = a[1];
         arm.zRot = a[2];
@@ -159,14 +159,10 @@ public final class PhonePose {
 
     static Arm arm(LocalPlayer p, float pt) {
         boolean right = !Settings.left; // своя рука с телефоном, как от первого лица
-        // те же величины, что берёт модель (LivingEntityRenderer): сглаженные повороты тела и головы и наклон головы.
-        // Взгляд камеры поворачивается каждый кадр, а голова модели 20 раз в секунду, поэтому брать взгляд нельзя:
-        // при быстром повороте рука уходила бы от телефона.
+        // рука привязана к телу: берём тот же сглаженный поворот тела, что и модель (LivingEntityRenderer)
         float bodyYaw = Mth.rotLerp(pt, p.yBodyRotO, p.yBodyRot);
-        float headYaw = Mth.rotLerp(pt, p.yHeadRotO, p.yHeadRot);
-        float headRel = Mth.wrapDegrees(headYaw - bodyYaw) * Mth.DEG_TO_RAD;
         float[] a = new float[3];
-        armAngles(p.getXRot(pt), headRel, right, Settings.zoom, a);
+        armAngles(right, Settings.zoom, a);
         // xRot = -90° значит «вперёд», меньше — выше; yRot больше нуля поворачивает вправо
         double lift = -a[0] - Math.PI / 2;
         float yaw = bodyYaw + a[1] / Mth.DEG_TO_RAD;

@@ -1,10 +1,12 @@
 package dev.phonecall.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -30,7 +32,7 @@ import java.util.Set;
  */
 public class PhoneScreen extends Screen {
     private enum Page { HOME, NEWCALL, CONTACTS, EDIT, CALL, RECENTS, JOURNAL, SETTINGS,
-        CAMERA, GALLERY, PHOTO, NOTES, NOTE, WALLPAPERS, RINGTONES }
+        CAMERA, GALLERY, PHOTO, NOTES, NOTE, WALLPAPERS, RINGTONES, BROWSER, PHONE_POS, VOLUME }
 
     private record Hit(int x, int y, int w, int h, Runnable action) {
         boolean contains(double mx, double my) {
@@ -62,6 +64,12 @@ public class PhoneScreen extends Screen {
     /** Свои обои: подходящие файлы и неподходящие (с причиной), читаются при входе на страницу. */
     private static List<Path> wallOk = List.of();
     private static List<String> wallBad = List.of();
+    /** Браузер: идёт ввод адреса в строке сверху. */
+    private static boolean editingUrl = false;
+    /** Браузер повёрнут горизонтально (видео). */
+    private static boolean landscape = false;
+    /** «Владелец» включённого ввода текста (SDL): игра присылает набранные буквы, только пока ввод включён. */
+    private static final Object BROWSER_INPUT = new Object();
 
     private final List<Hit> hits = new ArrayList<>();
     private int scroll = 0;
@@ -70,6 +78,13 @@ public class PhoneScreen extends Screen {
     private int px, py, ph, sx, sy, sw, sh, cx0, cw, top, bottom;
     private EditBox filterBox, aliasBox;
     private MultiLineEditBox noteBox;
+    private EditBox urlBox;
+    /** Где на экране телефона страница браузера (в единицах интерфейса) и зажата ли на ней кнопка мыши. */
+    private int bx, by, bw, bh;
+    private boolean browserPressed = false;
+    private int lastCssX, lastCssY;
+    /** Последней была клавиша движения: её символ (w, a, s, d, пробел) странице не отдаём. */
+    private boolean skipNextChar = false;
 
     public PhoneScreen() {
         super(Component.literal("Телефон"));
@@ -170,6 +185,14 @@ public class PhoneScreen extends Screen {
             noteBox.setValueListener(v -> noteText = v);
             addRenderableWidget(noteBox);
             setInitialFocus(noteBox);
+        } else if (page == Page.BROWSER && editingUrl) {
+            urlBox = new EditBox(this.font, cx0 + 5, sy + 16, cw - 10, 10, Component.literal("Адрес"));
+            urlBox.setBordered(false);
+            urlBox.setMaxLength(2048);
+            urlBox.setHint(Component.literal("Поиск или адрес сайта"));
+            urlBox.setValue(WebBrowser.url());
+            addRenderableWidget(urlBox);
+            setInitialFocus(urlBox);
         }
     }
 
@@ -187,7 +210,16 @@ public class PhoneScreen extends Screen {
     /** Уходим со страницы: заметка сохраняется, прослушивание рингтона останавливается. */
     private static void leave(Page from, Page to) {
         if (from == Page.NOTE && to != Page.NOTE) saveNote();
-        if (from == Page.RINGTONES && to != Page.RINGTONES) Ringtones.stop();
+        if ((from == Page.RINGTONES || from == Page.VOLUME) && to != from) Ringtones.stop();
+        if (from == Page.BROWSER && to != Page.BROWSER) {
+            editingUrl = false;
+            PhoneKeyboard.reset();
+            net.minecraft.client.Minecraft.getInstance().textInputManager().stopTextInput(BROWSER_INPUT);
+            if (landscape) {
+                landscape = false;
+                WebBrowser.exitFullscreen();
+            }
+        }
     }
 
     /** Заходим на страницу: списки файлов перечитываются. */
@@ -197,6 +229,10 @@ public class PhoneScreen extends Screen {
             case GALLERY, CAMERA -> Gallery.refresh();
             case NOTES -> Notes.refresh();
             case WALLPAPERS -> scanWallpapers();
+            // Chromium уже скачан: запускаем сразу; если нет, страница спросит разрешения на загрузку
+            case BROWSER -> {
+                if (WebBrowser.installed() && WebBrowser.state() == WebBrowser.State.IDLE) WebBrowser.start();
+            }
             default -> {
             }
         }
@@ -206,10 +242,17 @@ public class PhoneScreen extends Screen {
         if (notePath != null) Notes.save(notePath, noteText);
     }
 
-    /** Окно телефона закрыто: сохранить заметку, выключить прослушивание. */
+    /**
+     * Окно телефона закрыто: сохранить заметку, выключить прослушивание. Горизонтальный браузер не сбрасываем:
+     * телефон может остаться закреплённым (J) и показывать видео дальше.
+     */
     @Override
     public void removed() {
-        leave(page, Page.HOME);
+        if (page == Page.NOTE) saveNote();
+        if (page == Page.RINGTONES) Ringtones.stop();
+        editingUrl = false;
+        net.minecraft.client.Minecraft.getInstance().textInputManager().stopTextInput(BROWSER_INPUT);
+        PhoneLook.stop();
         super.removed();
     }
 
@@ -219,7 +262,7 @@ public class PhoneScreen extends Screen {
             case EDIT -> Page.CONTACTS;
             case PHOTO -> Page.GALLERY;
             case NOTE -> Page.NOTES;
-            case WALLPAPERS, RINGTONES -> Page.SETTINGS;
+            case WALLPAPERS, RINGTONES, PHONE_POS, VOLUME -> Page.SETTINGS;
             default -> Page.HOME;
         };
     }
@@ -241,6 +284,11 @@ public class PhoneScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        // правая кнопка: пока зажата, мышь поворачивает камеру (по телефону и странице она не нажимает)
+        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
+            PhoneLook.start();
+            return true;
+        }
         // телефон показан на 3D-модели в руке: точку на мониторе переводим в точку на (невидимом) плоском телефоне
         float[] m = PhoneMirror.map(event.x(), event.y());
         if (m != null) {
@@ -257,7 +305,150 @@ public class PhoneScreen extends Screen {
                 return true;
             }
         }
+        // нажатие по странице браузера
+        if (page == Page.BROWSER && WebBrowser.ready() && inBrowser(mx, my)) {
+            if (editingUrl) {
+                editingUrl = false;
+                rebuildWidgets();
+            }
+            int[] c = css(mx, my);
+            WebBrowser.mouseButton(c[0], c[1], event.button(), true, doubleClick ? 2 : 1, event.modifiers());
+            browserPressed = true;
+            return true;
+        }
         return super.mouseClicked(event, doubleClick);
+    }
+
+    // ---------------------------------------------------------------- ввод в браузер
+
+    private boolean inBrowser(double mx, double my) {
+        if (landscapeActive()) return mx >= sx && mx < sx + sw && my >= sy && my < sy + sh;
+        return mx >= bx && mx < bx + bw && my >= by && my < by + bh;
+    }
+
+    // ---------------------------------------------------------------- горизонтальный телефон
+
+    /** Повернуть телефон горизонтально (видео) или обратно. Вызывается и со страницы «во весь экран». */
+    static void setLandscape(boolean on) {
+        if (on && page != Page.BROWSER) return;
+        landscape = on;
+        if (!on) WebBrowser.exitFullscreen();
+    }
+
+    /** Сейчас на экране браузер в горизонтальном положении (для PhoneView и FirstPersonPhoneMixin). */
+    static boolean landscapeActive() {
+        return landscape && page == Page.BROWSER && WebBrowser.ready();
+    }
+
+    /**
+     * Широкий экран рисуется повёрнутым на 90° по часовой внутри узкого экрана телефона, а сам 3D-телефон
+     * поворачивается на 90° против часовой: картинка у игрока ровная. Точка интерфейса в координаты широкого экрана
+     * относительно его середины.
+     */
+    private double[] landscapeLocal(double mx, double my) {
+        double cx = sx + sw / 2.0, cy = sy + sh / 2.0;
+        return new double[]{my - cy, -(mx - cx)};
+    }
+
+    /** Точка интерфейса в CSS-пиксели страницы. */
+    private int[] css(double mx, double my) {
+        if (landscapeActive()) {
+            int lw = sh, lh = sw;
+            int w = (int) Math.round(WebBrowser.CSS_WIDTH * lw / (double) lh), h = WebBrowser.CSS_WIDTH;
+            double[] l = landscapeLocal(mx, my);
+            lastCssX = (int) Math.max(0, Math.min(w - 1, (l[0] + lw / 2.0) * w / lw));
+            lastCssY = (int) Math.max(0, Math.min(h - 1, (l[1] + lh / 2.0) * h / lh));
+            return new int[]{lastCssX, lastCssY};
+        }
+        int w = WebBrowser.CSS_WIDTH;
+        int h = Math.max(1, (int) Math.round(w * bh / (double) Math.max(1, bw)));
+        lastCssX = (int) Math.max(0, Math.min(w - 1, (mx - bx) * w / Math.max(1, bw)));
+        lastCssY = (int) Math.max(0, Math.min(h - 1, (my - by) * h / Math.max(1, bh)));
+        return new int[]{lastCssX, lastCssY};
+    }
+
+    /** Точка мыши на мониторе в точку плоского телефона (для 3D-телефона), null: мимо экрана. */
+    private static double[] phonePoint(double x, double y) {
+        float[] m = PhoneMirror.map(x, y);
+        if (m == null) return new double[]{x, y};
+        if (Float.isNaN(m[0])) return null;
+        return new double[]{m[0], m[1]};
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
+            PhoneLook.stop();
+            return true;
+        }
+        if (page == Page.BROWSER && browserPressed) {
+            browserPressed = false;
+            double[] p = phonePoint(event.x(), event.y());
+            int[] c = p != null ? css(p[0], p[1]) : new int[]{lastCssX, lastCssY};
+            WebBrowser.mouseButton(c[0], c[1], event.button(), false, 1, event.modifiers());
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (page == Page.BROWSER && browserPressed) {
+            double[] p = phonePoint(event.x(), event.y());
+            if (p != null) {
+                int[] c = css(p[0], p[1]);
+                WebBrowser.mouseMove(c[0], c[1]);
+            }
+            return true;
+        }
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    @Override
+    public void mouseMoved(double x, double y) {
+        if (page == Page.BROWSER && WebBrowser.ready() && !browserPressed) {
+            double[] p = phonePoint(x, y);
+            if (p != null && inBrowser(p[0], p[1])) {
+                int[] c = css(p[0], p[1]);
+                WebBrowser.mouseMove(c[0], c[1]);
+            }
+        }
+        super.mouseMoved(x, y);
+    }
+
+    /**
+     * Можно ли ходить, пока открыто меню телефона: да, если игрок ничего не печатает
+     * (поле ввода телефона, заметка, адресная строка, поле на сайте).
+     */
+    boolean canWalk() {
+        if (editingUrl) return false;
+        var f = getFocused();
+        if (f instanceof MultiLineEditBox) return false;
+        if (f instanceof EditBox eb && eb.isFocused()) return false;
+        return !(page == Page.BROWSER && WebBrowser.ready() && WebBrowser.pageEditing());
+    }
+
+    @Override
+    public boolean keyReleased(KeyEvent event) {
+        if (canWalk() && PhonePin.isMovementKey(event)) return true;
+        if (page == Page.BROWSER && !editingUrl && WebBrowser.ready()) {
+            WebBrowser.key(event, false);
+            return true;
+        }
+        return super.keyReleased(event);
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (skipNextChar) {
+            skipNextChar = false;
+            return true;
+        }
+        if (page == Page.BROWSER && !editingUrl && WebBrowser.ready()) {
+            WebBrowser.charTyped(event);
+            return true;
+        }
+        return super.charTyped(event);
     }
 
     /**
@@ -272,6 +463,43 @@ public class PhoneScreen extends Screen {
     /** Esc работает как кнопка «назад»: с внутренней страницы на главную, с главной закрывает телефон. */
     @Override
     public boolean keyPressed(KeyEvent event) {
+        skipNextChar = false;
+        // J: закрепить телефон; клавиши движения: ходьба (их читает тик), если игрок ничего не печатает
+        net.minecraft.client.KeyMapping pin = PhoneCallClient.pinKey();
+        if (pin != null && pin.matches(event) && canWalk()) {
+            skipNextChar = true;
+            PhonePin.toggle();
+            return true;
+        }
+        if (canWalk() && PhonePin.isMovementKey(event)) {
+            skipNextChar = true;
+            return true;
+        }
+        if (page == Page.BROWSER) {
+            if (event.isEscape() && landscapeActive()) {
+                setLandscape(false);
+                return true;
+            }
+            if (editingUrl) {
+                if (event.isEscape()) {
+                    editingUrl = false;
+                    rebuildWidgets();
+                    return true;
+                }
+                if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
+                    WebBrowser.navigate(urlBox != null ? urlBox.getValue() : "");
+                    editingUrl = false;
+                    rebuildWidgets();
+                    return true;
+                }
+                return super.keyPressed(event);
+            }
+            // всё, кроме Esc, уходит странице (Esc: назад на главную)
+            if (!event.isEscape() && WebBrowser.ready()) {
+                WebBrowser.key(event, true);
+                return true;
+            }
+        }
         if (event.isEscape() && page != Page.HOME) {
             Sounds.click();
             go(parent(page));
@@ -287,6 +515,11 @@ public class PhoneScreen extends Screen {
             if (Float.isNaN(m[0])) return true;
             mx = m[0];
             my = m[1];
+        }
+        if (page == Page.BROWSER && WebBrowser.ready() && inBrowser(mx, my)) {
+            int[] c = css(mx, my);
+            WebBrowser.wheel(c[0], c[1], dy);
+            return true;
         }
         if (mx >= px && mx < px + PW && my >= py && my < py + ph && maxScroll > 0) {
             scroll = Math.max(0, Math.min(maxScroll, scroll - (int) Math.signum(dy)));
@@ -353,13 +586,22 @@ public class PhoneScreen extends Screen {
         Gfx.ScreenFill fill = faceTime != null ? (fx, fy, fw, fh) -> faceTimeBackdrop(g, faceTime, fx, fy, fw, fh)
                 : page == Page.CAMERA ? (fx, fy, fw, fh) -> cameraBackdrop(g, fx, fy, fw, fh)
                 : page == Page.PHOTO ? (fx, fy, fw, fh) -> photoBackdrop(g, fx, fy, fw, fh)
+                : page == Page.BROWSER ? (fx, fy, fw, fh) -> g.fill(fx, fy, fx + fw, fy + fh, 0xFF1C1C1E)
                 : null;
         Gfx.phoneBody(g, px, py, PW, ph, Settings.wallpaper, rim, fill);
 
         if (page != Page.HOME && fill == null) {
             Gfx.rounded(g, sx, sy, sx + sw, sy + sh, 7, page == Page.NOTES || page == Page.NOTE ? 0xF2000000 : 0xE00E0F12);
         }
-        statusBar(g);
+        boolean wide = landscapeActive();
+        if (!wide) {
+            statusBar(g);
+            // булавка справа от «чёлки»: закрепить телефон на экране (то же, что клавиша J)
+            int pinX = sx + sw / 2 + 15, pinY = sy + 2;
+            boolean pinHov = over(mx, my, pinX - 2, pinY - 1, 11, 10);
+            Icons.draw(g, "pin", pinX, pinY, 7, PhonePin.pinned() ? Gfx.YELLOW : (pinHov ? Gfx.WHITE : 0xB0FFFFFF));
+            hit(pinX - 2, pinY - 1, 11, 10, PhonePin::toggle);
+        }
         if (page != Page.HOME && fill == null) header(g, mx, my);
 
         switch (page) {
@@ -378,8 +620,12 @@ public class PhoneScreen extends Screen {
             case NOTE -> pageNote(g, mx, my);
             case WALLPAPERS -> pageWallpapers(g, mx, my);
             case RINGTONES -> pageRingtones(g, mx, my);
+            case BROWSER -> pageBrowser(g, mx, my);
+            case PHONE_POS -> pagePhonePos(g, mx, my);
+            case VOLUME -> pageVolume(g, mx, my);
         }
 
+        if (wide) return; // в горизонтальном положении только страница и кнопка поворота
         // полоска «домой» внизу, как на смартфоне
         int hbx = sx + sw / 2;
         Gfx.rounded(g, hbx - 22, sy + sh - 7, hbx + 22, sy + sh - 4, 1, 0xDDFFFFFF);
@@ -392,7 +638,7 @@ public class PhoneScreen extends Screen {
             int tw = Math.min(sw - 10, Gfx.width(toast) + 12);
             // на страницах приложений внизу кнопки, поэтому подсказка сверху
             boolean topToast = switch (page) {
-                case CAMERA, PHOTO, GALLERY, NOTES, NOTE, WALLPAPERS, RINGTONES -> true;
+                case CAMERA, PHOTO, GALLERY, NOTES, NOTE, WALLPAPERS, RINGTONES, BROWSER -> true;
                 default -> false;
             };
             int ty = topToast ? sy + 34 : sy + sh - 32;
@@ -435,6 +681,9 @@ public class PhoneScreen extends Screen {
             case NOTE -> "Заметки";
             case WALLPAPERS -> "Свои обои";
             case RINGTONES -> "Рингтон";
+            case BROWSER -> "Браузер";
+            case PHONE_POS -> "Положение телефона";
+            case VOLUME -> "Громкость";
         };
     }
 
@@ -510,7 +759,7 @@ public class PhoneScreen extends Screen {
                     go(Page.JOURNAL);
                 }),
                 new App("Заметки", "notes", 0xFFF2B51C, () -> go(Page.NOTES)),
-                new App("Журнал", "journal", 0xFF64748B, () -> go(Page.JOURNAL)),
+                new App("Галерея", "photos", Gfx.WHITE, () -> go(Page.GALLERY)),
                 new App("Опции", "settings", 0xFF4B5563, () -> go(Page.SETTINGS))
         );
         // док внизу, как у iPhone: без подписей
@@ -524,8 +773,8 @@ public class PhoneScreen extends Screen {
                     tab = 0;
                     go(Page.CONTACTS);
                 }),
-                new App("Камера", "photo_cam", 0xFF555A64, () -> go(Page.CAMERA)),
-                new App("Галерея", "photos", Gfx.WHITE, () -> go(Page.GALLERY))
+                new App("Браузер", "compass", 0xFF1E7CE0, () -> go(Page.BROWSER)),
+                new App("Камера", "photo_cam", 0xFF555A64, () -> go(Page.CAMERA))
         );
 
         int dockY = bottom - 30;
@@ -1042,8 +1291,8 @@ public class PhoneScreen extends Screen {
             Gfx.smallCentered(g, Wallpapers.NAMES[i], x + sw2 / 2, y + 48, sw2 + 2, sel ? Gfx.WHITE : Gfx.DIM);
         }
 
-        int y = sy + 106;
-        int gap = 18;
+        int y = sy + 104;
+        int gap = 17;
         Path wf = Wallpapers.custom();
         toggle(g, "Свои обои", wf != null ? PhoneFiles.baseName(wf) : "выбрать", cx0, y, mx, my, () -> go(Page.WALLPAPERS));
         y += gap;
@@ -1054,6 +1303,8 @@ public class PhoneScreen extends Screen {
             Settings.save();
             rebuildWidgets();
         });
+        y += gap;
+        toggle(g, "Положение", "настроить", cx0, y, mx, my, () -> go(Page.PHONE_POS));
         y += gap;
         // звонок во время игры: 3D-телефон в руке, плоское окно сбоку или ничего
         toggle(g, "Звонок в игре", !Settings.hud ? "выкл" : (Settings.hud3d ? "в руке" : "окно"), cx0, y, mx, my, () -> {
@@ -1073,10 +1324,7 @@ public class PhoneScreen extends Screen {
             Settings.save();
         });
         y += gap;
-        toggle(g, "Звуки", Settings.sounds ? "вкл" : "выкл", cx0, y, mx, my, () -> {
-            Settings.sounds = !Settings.sounds;
-            Settings.save();
-        });
+        toggle(g, "Громкость", Settings.sounds ? Settings.volume + "%" : "выкл", cx0, y, mx, my, () -> go(Page.VOLUME));
         y += gap;
         pill(g, "Очистить историю", cx0, y, cw, 16, 0xFF8B3A3A, mx, my, () -> {
             Recents.clear();
@@ -1434,6 +1682,254 @@ public class PhoneScreen extends Screen {
         Gfx.smallCentered(g, "Свои звуки: файлы .ogg в папке", sx + sw / 2, bottom - 32, cw, Gfx.GRAY);
         Gfx.smallCentered(g, "phonecall/ringtones (mp3 -> ogg)", sx + sw / 2, bottom - 23, cw, Gfx.DIM);
         pill(g, "Открыть папку", cx0, bottom - 13, cw, 14, Gfx.BUTTON, mx, my, () -> PhoneFiles.open(PhoneFiles.ringtones()));
+    }
+
+    // ---------------------------------------------------------------- положение телефона
+
+    private void pagePhonePos(GuiGraphicsExtractor g, int mx, int my) {
+        int y = sy + 36;
+        Gfx.smallCentered(g, "Телефон в руке меняется сразу", sx + sw / 2, y, cw, Gfx.GRAY);
+        y += 14;
+        y = stepper(g, "Влево / вправо", Settings.phoneDx, -15, 15, y, mx, my, v -> Settings.phoneDx = v);
+        y = stepper(g, "Вниз / вверх", Settings.phoneDy, -10, 10, y, mx, my, v -> Settings.phoneDy = v);
+        // «Размер»: дальше = меньше, поэтому знак наоборот
+        y = stepper(g, "Мельче / крупнее", -Settings.phoneDist, -10, 6, y, mx, my, v -> Settings.phoneDist = -v);
+        y += 4;
+        pill(g, "Как было", cx0, y, cw, 16, Gfx.BUTTON, mx, my, () -> {
+            Settings.phoneDx = 0;
+            Settings.phoneDy = 0;
+            Settings.phoneDist = 0;
+            Settings.save();
+        });
+        Gfx.smallCentered(g, "Закрепить на экране: клавиша J", sx + sw / 2, y + 26, cw, Gfx.DIM);
+    }
+
+    // ---------------------------------------------------------------- громкость
+
+    private void pageVolume(GuiGraphicsExtractor g, int mx, int my) {
+        int y = sy + 36;
+        toggle(g, "Звуки телефона", Settings.sounds ? "вкл" : "выкл", cx0, y, mx, my, () -> {
+            Settings.sounds = !Settings.sounds;
+            Settings.save();
+        });
+        y += 20;
+        y = stepper(g, "Звонок и звуки", Settings.volume, 0, 100, 10, v -> v + "%", y, mx, my, v -> Settings.volume = v);
+        pill(g, "Проверить", cx0, y - 4, cw, 14, Gfx.BUTTON, mx, my, Sounds::test);
+        y += 18;
+        y = stepper(g, "Браузер (видео, музыка)", Settings.browserVolume, 0, 100, 10, v -> v + "%", y, mx, my,
+                v -> Settings.browserVolume = v);
+        Gfx.smallCentered(g, "Всё ещё зависит от общей", sx + sw / 2, y, cw, Gfx.DIM);
+        Gfx.smallCentered(g, "громкости в настройках игры", sx + sw / 2, y + 9, cw, Gfx.DIM);
+    }
+
+    /** Строка «название, −, значение, +». Возвращает y следующей строки. */
+    private int stepper(GuiGraphicsExtractor g, String label, int value, int min, int max, int y, int mx, int my,
+                        java.util.function.IntConsumer set) {
+        return stepper(g, label, value, min, max, 1, v -> (v > 0 ? "+" : "") + v, y, mx, my, set);
+    }
+
+    /** То же с шагом и своей подписью значения. */
+    private int stepper(GuiGraphicsExtractor g, String label, int value, int min, int max, int step,
+                        java.util.function.IntFunction<String> fmt, int y, int mx, int my,
+                        java.util.function.IntConsumer set) {
+        Gfx.text(g, label, cx0, y, Gfx.WHITE);
+        int by0 = y + 11;
+        pillIcon(g, "back", cx0, by0, 22, 16, value > min ? Gfx.BUTTON : 0xFF2B2D31, mx, my, () -> {
+            if (value > min) {
+                set.accept(Math.max(min, value - step));
+                Settings.save();
+            }
+        });
+        String v = fmt.apply(value);
+        Gfx.centered(g, v, cx0 + cw / 2, by0 + 4, value == 0 ? Gfx.GRAY : 0xFF9AA4FF);
+        pillIcon(g, "right", cx0 + cw - 22, by0, 22, 16, value < max ? Gfx.BUTTON : 0xFF2B2D31, mx, my, () -> {
+            if (value < max) {
+                set.accept(Math.min(max, value + step));
+                Settings.save();
+            }
+        });
+        return by0 + 24;
+    }
+
+    // ---------------------------------------------------------------- браузер
+
+    /** Браузер горизонтально: страница на весь экран (повёрнута на 90°), в углу кнопка «повернуть обратно». */
+    /** Пока браузер открыт в меню, игра должна присылать набранные буквы (в 26.3 только при включённом вводе текста). */
+    private void browserTextInput() {
+        if (minecraft != null && minecraft.gui.screen() == this && !editingUrl && WebBrowser.ready()) {
+            minecraft.textInputManager().startTextInput(BROWSER_INPUT);
+        }
+    }
+
+    private void pageBrowserLandscape(GuiGraphicsExtractor g, int mx, int my) {
+        browserTextInput();
+        int lw = sh, lh = sw;
+        int gs = Tex.guiScale();
+        int cssW = (int) Math.round(WebBrowser.CSS_WIDTH * lw / (double) lh);
+        WebBrowser.ensureBrowser(cssW, WebBrowser.CSS_WIDTH, lw * gs / (double) cssW);
+        WebBrowser.visible();
+        int[] size = WebBrowser.upload();
+        float cxF = sx + sw / 2f, cyF = sy + sh / 2f;
+        int hx = lw / 2, hy = lh / 2;
+        double[] m = landscapeLocal(mx, my);
+        int bxL = hx - 12, byL = -hy + 12;
+        boolean hov = Math.abs(m[0] - bxL) <= 8 && Math.abs(m[1] - byL) <= 8;
+        g.pose().pushMatrix();
+        g.pose().translate(cxF, cyF);
+        g.pose().rotate((float) (Math.PI / 2));
+        if (size != null) {
+            g.blit(WebBrowser.TEXTURE_ID, -hx, -hy, hx, hy, 0f, 1f, 0f, 1f);
+        } else {
+            g.fill(-hx, -hy, hx, hy, 0xFF000000);
+            Gfx.centered(g, "Загрузка...", 0, -4, Gfx.GRAY);
+        }
+        g.nextStratum();
+        Gfx.circle(g, bxL, byL, 16, hov ? 0xB0000000 : 0x70000000);
+        Icons.drawCentered(g, "rotate", bxL, byL, 10, Gfx.WHITE);
+        g.pose().popMatrix();
+        // та же кнопка в обычных (не повёрнутых) координатах для нажатия
+        int gxB = Math.round(cxF - byL), gyB = Math.round(cyF + bxL);
+        hit(gxB - 8, gyB - 8, 16, 16, () -> setLandscape(false));
+    }
+
+    private void pageBrowser(GuiGraphicsExtractor g, int mx, int my) {
+        if (landscapeActive()) {
+            pageBrowserLandscape(g, mx, my);
+            return;
+        }
+        // адресная строка сверху, страница посередине, кнопки внизу (как в Safari)
+        browserTextInput();
+        int ay = sy + 13;
+        bx = sx;
+        by = sy + 30;
+        bw = sw;
+        WebBrowser.State st = WebBrowser.state();
+        // экранная клавиатура: вместо кнопок внизу, страница становится ниже
+        boolean kb = (WebBrowser.ready() || st == WebBrowser.State.READY)
+                && PhoneKeyboard.visible(editingUrl || WebBrowser.pageEditing());
+        int kbY = sy + sh - 10 - PhoneKeyboard.HEIGHT;
+        bh = kb ? kbY - by : sh - 30 - 27;
+
+        boolean ready = WebBrowser.ready() || st == WebBrowser.State.READY;
+        if (ready) {
+            int gs = Tex.guiScale();
+            int cssH = (int) Math.round(WebBrowser.CSS_WIDTH * bh / (double) bw);
+            WebBrowser.ensureBrowser(WebBrowser.CSS_WIDTH, cssH, bw * gs / (double) WebBrowser.CSS_WIDTH);
+            WebBrowser.visible();
+            int[] size = WebBrowser.upload();
+            if (size != null) {
+                g.blit(WebBrowser.TEXTURE_ID, bx, by, bx + bw, by + bh, 0f, 1f, 0f, 1f);
+            } else {
+                g.fill(bx, by, bx + bw, by + bh, 0xFFFFFFFF);
+                Gfx.centered(g, "Загрузка...", sx + sw / 2, by + bh / 2 - 4, 0xFF8E8E93);
+            }
+            g.nextStratum();
+        } else {
+            browserSetup(g, mx, my, st);
+        }
+
+        // адресная строка
+        boolean hovUrl = !editingUrl && over(mx, my, cx0, ay, cw, 14);
+        Gfx.rounded(g, cx0, ay, cx0 + cw, ay + 14, 7, hovUrl ? 0xFF3A3A3C : 0xFF2C2C2E);
+        if (!editingUrl) {
+            String host = WebBrowser.shortUrl();
+            boolean lock = WebBrowser.secure();
+            String shown = Gfx.fit(host, cw - (lock ? 22 : 10));
+            int tw = Gfx.width(shown) + (lock ? 9 : 0);
+            int tx = cx0 + (cw - tw) / 2;
+            if (lock) Icons.draw(g, "lock", tx, ay + 3, 7, 0xFFB0B3B8);
+            Gfx.text(g, shown, tx + (lock ? 9 : 0), ay + 3, Gfx.WHITE);
+            if (ready) hit(cx0, ay, cw, 14, () -> {
+                editingUrl = true;
+                rebuildWidgets();
+            });
+        }
+        if (ready && WebBrowser.loading()) {
+            // бегущая полоска загрузки под адресной строкой
+            long tm = System.currentTimeMillis() % 1200;
+            int lw = cw / 3;
+            int lx = cx0 + (int) ((cw + lw) * tm / 1200f) - lw;
+            int l0 = Math.max(cx0, lx), l1 = Math.min(cx0 + cw, lx + lw);
+            if (l1 > l0) Gfx.fill(g, l0, ay + 15, l1, ay + 16, 0xFF0A84FF);
+        }
+
+        if (kb) {
+            g.nextStratum();
+            PhoneKeyboard.Target target = editingUrl ? new PhoneKeyboard.Target() {
+                @Override
+                public void type(String text) {
+                    if (urlBox != null) urlBox.insertText(text);
+                }
+
+                @Override
+                public void backspace() {
+                    if (urlBox != null) urlBox.deleteChars(-1);
+                }
+
+                @Override
+                public void enter() {
+                    WebBrowser.navigate(urlBox != null ? urlBox.getValue() : "");
+                    editingUrl = false;
+                    rebuildWidgets();
+                }
+            } : PhoneKeyboard.PAGE;
+            PhoneKeyboard.draw(g, sx, kbY, sw, mx, my, this::hit, target);
+            return;
+        }
+
+        // кнопки внизу
+        int ty = sy + sh - 25;
+        int cell = cw / 6;
+        String[] icons = {"back", "right", WebBrowser.loading() ? "cross" : "flip", "pencil", "rotate", "home"};
+        boolean[] on = {ready && WebBrowser.canBack(), ready && WebBrowser.canForward(), ready, ready, ready, ready};
+        Runnable[] acts = {WebBrowser::back, WebBrowser::forward, WebBrowser::reloadOrStop, PhoneKeyboard::toggle,
+                () -> setLandscape(true), WebBrowser::home};
+        for (int i = 0; i < 6; i++) {
+            int cxI = cx0 + i * cell + cell / 2;
+            boolean hov = on[i] && over(mx, my, cxI - 9, ty, 18, 14);
+            if (hov) Gfx.rounded(g, cxI - 9, ty, cxI + 9, ty + 14, 6, 0xFF3A3A3C);
+            Icons.drawCentered(g, icons[i], cxI, ty + 7, 10, on[i] ? 0xFF0A84FF : 0xFF4A4A4E);
+            if (on[i]) hit(cxI - 9, ty, 18, 14, acts[i]);
+        }
+    }
+
+    /** Пока браузер не готов: спросить про загрузку Chromium, показать прогресс или ошибку. */
+    private void browserSetup(GuiGraphicsExtractor g, int mx, int my, WebBrowser.State st) {
+        int cx = sx + sw / 2;
+        int y = by + 22;
+        Icons.app(g, "compass", cx - 16, y, 32, 0xFF1E7CE0);
+        y += 40;
+        Gfx.centered(g, "Браузер Chromium", cx, y, Gfx.WHITE);
+        y += 14;
+        switch (st) {
+            case IDLE -> {
+                Gfx.smallCentered(g, "Нужно один раз скачать", cx, y, cw, Gfx.GRAY);
+                Gfx.smallCentered(g, "Chromium, 162 МБ (Maven Central)", cx, y + 9, cw, Gfx.GRAY);
+                Gfx.smallCentered(g, "в папку .phonecall/browser", cx, y + 18, cw, Gfx.DIM);
+                pill(g, "Скачать", cx0 + 14, y + 34, cw - 28, 16, 0xFF1E7CE0, mx, my, WebBrowser::start);
+            }
+            case INSTALLING -> {
+                Gfx.smallCentered(g, WebBrowser.status(), cx, y, cw, Gfx.GRAY);
+                float p = WebBrowser.percent();
+                int barW = cw - 28, bx0 = cx0 + 14, byy = y + 14;
+                Gfx.rounded(g, bx0, byy, bx0 + barW, byy + 4, 2, 0xFF3A3A3C);
+                if (p >= 0) {
+                    int fw = Math.max(4, Math.round(barW * Math.min(100f, p) / 100f));
+                    Gfx.rounded(g, bx0, byy, bx0 + fw, byy + 4, 2, 0xFF0A84FF);
+                } else {
+                    long tm = System.currentTimeMillis() % 1200;
+                    int seg = barW / 4, sx0 = bx0 + (int) ((barW - seg) * tm / 1200f);
+                    Gfx.rounded(g, sx0, byy, sx0 + seg, byy + 4, 2, 0xFF0A84FF);
+                }
+                Gfx.smallCentered(g, "Можно закрыть телефон и играть", cx, byy + 12, cw, Gfx.DIM);
+            }
+            case FAILED -> {
+                Gfx.smallCentered(g, WebBrowser.status(), cx, y, cw, 0xFFFF8A8A);
+                pill(g, "Повторить", cx0 + 14, y + 16, cw - 28, 16, Gfx.BUTTON, mx, my, WebBrowser::start);
+            }
+            default -> {
+            }
+        }
     }
 
     // ---------------------------------------------------------------- действия

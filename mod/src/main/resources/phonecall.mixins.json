@@ -10,7 +10,8 @@
     "FirstPersonPhoneMixin",
     "GameRendererMixin",
     "GuiRendererMixin",
-    "PlayerModelMixin"
+    "PlayerModelMixin",
+    "MouseHandlerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

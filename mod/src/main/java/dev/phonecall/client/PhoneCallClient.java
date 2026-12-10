@@ -2,6 +2,7 @@ package dev.phonecall.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
@@ -33,6 +34,12 @@ public class PhoneCallClient implements ClientModInitializer {
     private static KeyMapping openKey;
     private static KeyMapping acceptKey;
     private static KeyMapping declineKey;
+    private static KeyMapping pinKey;
+
+    /** Клавиша «закрепить телефон» (по умолчанию J). */
+    static KeyMapping pinKey() {
+        return pinKey;
+    }
     private static int tickCount = 0;
 
     private static final class Pending {
@@ -101,6 +108,18 @@ public class PhoneCallClient implements ClientModInitializer {
                 InputConstants.KEY_N,
                 category));
 
+        pinKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.phonecall.pin",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_J,
+                category));
+
+        // ходьба с открытым меню телефона: клавиши движения в начале тика, до движения игрока
+        ClientTickEvents.START_CLIENT_TICK.register(PhonePin::tickWalk);
+
+        // браузер (Chromium) закрываем вместе с игрой
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> WebBrowser.shutdown());
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (acceptKey.consumeClick()) {
                 if (Incoming.pending() != null) {
@@ -109,6 +128,9 @@ public class PhoneCallClient implements ClientModInitializer {
                 }
             }
             while (declineKey.consumeClick()) Incoming.decline();
+            while (pinKey.consumeClick()) {
+                if (client.player != null && client.gui.screen() == null) PhonePin.toggle();
+            }
             while (openKey.consumeClick()) {
                 if (client.player != null && client.gui.screen() == null) {
                     client.gui.setScreen(new PhoneScreen());
@@ -127,6 +149,8 @@ public class PhoneCallClient implements ClientModInitializer {
             PhoneDisplay.tick();
             DevTest.tick(client);
             Sounds.tick();
+            WebBrowser.tick();
+            PhoneLook.tick(client);
 
             Iterator<Pending> it = QUEUE.iterator();
             while (it.hasNext()) {
@@ -155,6 +179,9 @@ public class PhoneCallClient implements ClientModInitializer {
                 VanillaHudElements.CHAT,
                 Identifier.fromNamespaceAndPath(MOD_ID, "call_hud"),
                 CallHud::render);
+
+        // закреплённый телефон: экран телефона рисуется последним элементом HUD (уходит на 3D-телефон)
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MOD_ID, "pinned_phone"), PhonePin::renderHud);
 
         LOGGER.info("PhoneCall client loaded (press K in game)");
     }

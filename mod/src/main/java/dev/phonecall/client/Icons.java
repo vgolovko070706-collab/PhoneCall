@@ -15,9 +15,10 @@ final class Icons {
             "camera", "plus", "cross", "pencil", "back", "up", "down", "check",
             "star", "mic", "mic_off", "bell", "chat", "speaker", "pill", "dot",
             "flip", "video", "missed", "incoming", "outgoing", "search", "trash", "info",
-            "photo_cam", "notes", "photos", "folder", "music", "image", "right", "play"
+            "photo_cam", "notes", "photos", "folder", "music", "image", "right", "play",
+            "compass", "home", "lock", "pin", "rotate"
     };
-    private static final int COLS = 8, ROWS = 5;
+    private static final int COLS = 8, ROWS = 6;
     private static final Map<String, Integer> INDEX = new HashMap<>();
 
     static {

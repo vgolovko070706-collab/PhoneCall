@@ -97,7 +97,8 @@ final class Ringtones {
 
     private static float volume() {
         try {
-            return Math.max(0f, Math.min(1f, Minecraft.getInstance().options.getFinalSoundSourceVolume(SoundSource.MASTER))) * 0.9f;
+            return Math.max(0f, Math.min(1f, Minecraft.getInstance().options.getFinalSoundSourceVolume(SoundSource.MASTER))) * 0.9f
+                    * Settings.volume / 100f;
         } catch (RuntimeException e) {
             return 0.7f;
         }

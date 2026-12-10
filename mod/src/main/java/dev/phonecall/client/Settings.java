@@ -23,6 +23,10 @@ final class Settings {
     static String wallpaperFile = "";
     /** Свой рингтон: имя файла .ogg в .minecraft/phonecall/ringtones; пусто — стандартная мелодия. */
     static String ringtone = "";
+    /** Положение 3D-телефона на экране (шаги): вправо (−15..15), вверх (−10..10), дальше = меньше (−6..10). */
+    static int phoneDx = 0, phoneDy = 0, phoneDist = 0;
+    /** Громкость в процентах (0..100): звуки телефона (мелодия, гудки, щелчки, свой рингтон) и звук сайтов в браузере. */
+    static int volume = 100, browserVolume = 100;
     private static boolean loaded = false;
 
     private Settings() {}
@@ -54,9 +58,18 @@ final class Settings {
             sounds = !"false".equals(p.getProperty("sounds", "true"));
             wallpaperFile = p.getProperty("wallpaper_file", "");
             ringtone = p.getProperty("ringtone", "");
+            phoneDx = clamp(Integer.parseInt(p.getProperty("phone_dx", "0")), -15, 15);
+            phoneDy = clamp(Integer.parseInt(p.getProperty("phone_dy", "0")), -10, 10);
+            phoneDist = clamp(Integer.parseInt(p.getProperty("phone_dist", "0")), -6, 10);
+            volume = clamp(Integer.parseInt(p.getProperty("volume", "100")), 0, 100);
+            browserVolume = clamp(Integer.parseInt(p.getProperty("browser_volume", "100")), 0, 100);
         } catch (IOException | RuntimeException e) {
             PhoneCallClient.LOGGER.warn("Cannot read settings", e);
         }
+    }
+
+    static int clamp(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(hi, v));
     }
 
     static void save() {
@@ -70,6 +83,11 @@ final class Settings {
             p.setProperty("sounds", String.valueOf(sounds));
             p.setProperty("wallpaper_file", wallpaperFile == null ? "" : wallpaperFile);
             p.setProperty("ringtone", ringtone == null ? "" : ringtone);
+            p.setProperty("phone_dx", String.valueOf(phoneDx));
+            p.setProperty("phone_dy", String.valueOf(phoneDy));
+            p.setProperty("phone_dist", String.valueOf(phoneDist));
+            p.setProperty("volume", String.valueOf(volume));
+            p.setProperty("browser_volume", String.valueOf(browserVolume));
             try (Writer w = Files.newBufferedWriter(file(), StandardCharsets.UTF_8)) {
                 p.store(w, "PhoneCall settings");
             }

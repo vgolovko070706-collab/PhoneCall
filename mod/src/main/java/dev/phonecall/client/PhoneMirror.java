@@ -58,7 +58,8 @@ public final class PhoneMirror {
     public static boolean active() {
         Minecraft mc = Minecraft.getInstance();
         if (failed || mc.player == null || !Settings.hud || !Settings.hud3d || FrontCamera.inPass) return false;
-        return mc.options.getCameraType().isFirstPerson() && mc.gui.screen() instanceof PhoneScreen;
+        // меню телефона открыто (K) или телефон закреплён (J) и других окон нет
+        return mc.options.getCameraType().isFirstPerson() && (mc.gui.screen() instanceof PhoneScreen || PhonePin.showing());
     }
 
     /** Картинка уже есть (после первого кадра) и её можно рисовать. */

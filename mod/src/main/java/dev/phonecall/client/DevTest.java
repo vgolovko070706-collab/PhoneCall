@@ -61,6 +61,7 @@ final class DevTest {
                 }
             }
         }
+        if (BrowserTest.tick(mc)) return; // самотест браузера (phonecall-browsertest.flag)
         if (!enabled || mc.player == null) return;
         t++;
         switch (t) {
@@ -74,6 +75,11 @@ final class DevTest {
                 CallState.markConnected();
                 CallState.camMode = CallState.CamMode.FRONT;
                 PhoneCallClient.LOGGER.info("PhoneCall autotest: front camera on");
+            }
+            case 100 -> {
+                // голова отдельно от камеры: смотрим в сторону и вверх, телефон остаётся перед телом
+                mc.player.setYRot(mc.player.getYRot() + 35.0F);
+                mc.player.setXRot(-15.0F);
             }
             case 120 -> shot(mc);                               // окно звонка во время игры
             case 130 -> mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);

@@ -227,7 +227,8 @@ public class TextureGen {
             "camera", "plus", "cross", "pencil", "back", "up", "down", "check",
             "star", "mic", "mic_off", "bell", "chat", "speaker", "pill", "dot",
             "flip", "video", "missed", "incoming", "outgoing", "search", "trash", "info",
-            "photo_cam", "notes", "photos", "folder", "music", "image", "right", "play"
+            "photo_cam", "notes", "photos", "folder", "music", "image", "right", "play",
+            "compass", "home", "lock", "pin", "rotate"
     };
 
     static void glyphs(int cell, String name) throws Exception {
@@ -622,6 +623,72 @@ public class TextureGen {
             p.lineTo(7.5, 19.5);
             p.closePath();
             g.fill(new Area(stroke(2.0).createStrokedShape(p)) {{ add(new Area(p)); }});
+        });
+        // компас браузера: кольцо и стрелка
+        m.put("compass", g -> {
+            Area a = new Area(new Ellipse2D.Double(2.5, 2.5, 19, 19));
+            a.subtract(new Area(new Ellipse2D.Double(4.6, 4.6, 14.8, 14.8)));
+            Path2D n = new Path2D.Double();
+            n.moveTo(16.8, 7.2);
+            n.lineTo(13.4, 13.4);
+            n.lineTo(7.2, 16.8);
+            n.lineTo(10.6, 10.6);
+            n.closePath();
+            a.add(new Area(n));
+            a.subtract(new Area(new Ellipse2D.Double(11.1, 11.1, 1.8, 1.8)));
+            g.fill(a);
+        });
+        // домик
+        m.put("home", g -> {
+            Path2D roof = new Path2D.Double();
+            roof.moveTo(12, 3.2);
+            roof.lineTo(21.5, 11.6);
+            roof.lineTo(19, 11.6);
+            roof.lineTo(19, 20.5);
+            roof.lineTo(5, 20.5);
+            roof.lineTo(5, 11.6);
+            roof.lineTo(2.5, 11.6);
+            roof.closePath();
+            Area a = new Area(roof);
+            a.subtract(new Area(new RoundRectangle2D.Double(10, 14, 4, 6.6, 1.5, 1.5)));
+            g.fill(a);
+        });
+        // булавка: закрепить телефон на экране
+        m.put("pin", g -> {
+            Area a = new Area(new RoundRectangle2D.Double(8, 2.5, 8, 4, 2, 2));
+            Path2D body = new Path2D.Double();
+            body.moveTo(9.4, 6);
+            body.lineTo(14.6, 6);
+            body.lineTo(15.6, 12.2);
+            body.lineTo(18.4, 14.6);
+            body.lineTo(5.6, 14.6);
+            body.lineTo(8.4, 12.2);
+            body.closePath();
+            a.add(new Area(body));
+            a.add(new Area(new RoundRectangle2D.Double(11, 14, 2, 8, 2, 2)));
+            g.fill(a);
+        });
+        // повернуть телефон: лежачий телефон и дуга-стрелка
+        m.put("rotate", g -> {
+            Area ph = new Area(new RoundRectangle2D.Double(3, 9, 15, 9.5, 3, 3));
+            ph.subtract(new Area(new RoundRectangle2D.Double(5, 11, 11, 5.5, 1.5, 1.5)));
+            g.fill(ph);
+            g.setStroke(stroke(2.0));
+            g.draw(new Arc2D.Double(10, 2.5, 11, 11, 20, 140, Arc2D.OPEN));
+            Path2D head = new Path2D.Double();
+            head.moveTo(20.8, 4.2);
+            head.lineTo(21.6, 9.4);
+            head.lineTo(16.6, 8.0);
+            head.closePath();
+            g.fill(head);
+        });
+        // замок (защищённое соединение)
+        m.put("lock", g -> {
+            g.setStroke(stroke(2.4));
+            g.draw(new Arc2D.Double(7.5, 3.5, 9, 10, 0, 180, Arc2D.OPEN));
+            g.draw(new Line2D.Double(7.5, 8.5, 7.5, 11));
+            g.draw(new Line2D.Double(16.5, 8.5, 16.5, 11));
+            g.fill(new RoundRectangle2D.Double(5, 10.5, 14, 11, 3, 3));
         });
         m.put("info", g -> {
             Area a = new Area(new Ellipse2D.Double(2.5, 2.5, 19, 19));

@@ -10,12 +10,26 @@ base {
 }
 
 repositories {
+    mavenCentral()
 }
+
+// Браузер в телефоне: Chromium (JCEF) через jcefmaven. Сам Chromium (jcef-natives, ~162 МБ) мод скачивает
+// при первом запуске «Браузера». JOGL не нужен (свой offscreen-рендер), gson и commons-compress уже есть в игре.
+def jcefApiVersion = 'jcef-d3de827+cef-146.0.10+g8219561+chromium-146.0.7680.179'
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    implementation("me.friwi:jcefmaven:146.0.10") {
+        exclude group: 'me.friwi', module: 'jogl-all'
+        exclude group: 'me.friwi', module: 'gluegen-rt'
+        exclude group: 'org.apache.commons', module: 'commons-compress'
+        exclude group: 'com.google.code.gson', module: 'gson'
+    }
+    include "me.friwi:jcefmaven:146.0.10"
+    include "me.friwi:jcef-api:${jcefApiVersion}"
 }
 
 processResources {

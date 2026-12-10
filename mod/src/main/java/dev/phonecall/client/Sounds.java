@@ -12,10 +12,11 @@ final class Sounds {
     private Sounds() {}
 
     private static void play(net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> sound, float pitch, float volume) {
-        if (!Settings.sounds) return;
+        float k = Settings.volume / 100f; // «Громкость → Звонок и звуки»
+        if (!Settings.sounds || k <= 0f) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.getSoundManager() == null) return;
-        mc.getSoundManager().play(SimpleSoundInstance.forUI(sound.value(), pitch, volume));
+        mc.getSoundManager().play(SimpleSoundInstance.forUI(sound.value(), pitch, volume * k));
     }
 
     /** Каждый тик клиента: мелодия входящего и гудки, пока вам не ответили. */
@@ -54,6 +55,18 @@ final class Sounds {
     static void shutter() {
         play(SoundEvents.UI_BUTTON_CLICK, 1.8f, 0.5f);
         play(SoundEvents.UI_BUTTON_CLICK, 1.3f, 0.35f);
+    }
+
+    /** «Проверить» в опциях громкости: свой рингтон (если выбран) или три ноты стандартной мелодии. */
+    static void test() {
+        java.nio.file.Path custom = Ringtones.selected();
+        if (custom != null) {
+            Ringtones.preview(custom);
+            return;
+        }
+        play(SoundEvents.NOTE_BLOCK_PLING, 1.19f, 0.55f);
+        play(SoundEvents.NOTE_BLOCK_PLING, 1.5f, 0.45f);
+        play(SoundEvents.NOTE_BLOCK_PLING, 1.78f, 0.4f);
     }
 
     static void click() {

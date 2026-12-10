@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Телефон для Minecraft: звонки с голосом и видео, как в FaceTime</b><br>
-  3D-телефон в руке, звонки друзьям в один клик, видео из игры, камера, галерея, заметки
+  3D-телефон в руке, звонки друзьям в один клик, видео из игры, настоящий браузер, камера, галерея, заметки
 </p>
 
 <p align="center">
@@ -42,8 +42,11 @@
 - 👤 **Контакты** со своими именами и список игроков онлайн с лицами.
 - 📷 **Камера и галерея.** Снимки 560×1080 любой камерой, просмотр, удаление, «поставить обоями».
 - 📝 **Заметки**, как в iPhone.
+- 🌐 **Настоящий браузер** (Chromium): сайты, видео, поиск. Можно повернуть телефон горизонтально для видео, листать «пальцем» (зажать левую кнопку мыши и потянуть) или колесом, печатать с клавиатуры компьютера или на экранной клавиатуре (ЙЦУКЕН / QWERTY).
+- 📌 **Закрепить телефон** на экране (клавиша **J**): играйте, а телефон остаётся в руке.
+- 🚶 **Ходить с открытым телефоном** (WASD, прыжок, присед, бег), а с зажатой **правой кнопкой мыши** — поворачивать камеру.
 - 🖼️ **Свои обои** и 🎵 **свои рингтоны** (`.ogg`) из папок.
-- ⚙️ **Настройки:** в какой руке телефон, как показывать звонок (в руке, окном или никак), крупность камеры, звуки.
+- ⚙️ **Настройки:** в какой руке телефон и где он на экране (влево-вправо, вверх-вниз, крупнее-мельче), как показывать звонок (в руке, окном или никак), крупность камеры, громкость звонка и сайтов отдельно.
 
 ## 🖼️ Скриншоты
 
@@ -53,6 +56,9 @@
 
 <p align="center"><b>Приложения: камера (селфи), галерея, заметки, настройки</b></p>
 <p align="center"><img src="docs/images/apps.png" alt="Приложения"></p>
+
+<p align="center"><b>Браузер, экранная клавиатура, положение телефона, громкость</b></p>
+<p align="center"><img src="docs/images/browser.png" alt="Браузер и настройки"></p>
 
 ## 📦 Что нужно
 
@@ -68,7 +74,7 @@
 ## 🚀 Установка
 
 **Игроку**
-1. Скачайте `phonecall-0.9.0.jar` со страницы [релизов](https://github.com/vgolovko070706-collab/PhoneCall/releases/latest).
+1. Скачайте `phonecall-0.10.0.jar` со страницы [релизов](https://github.com/vgolovko070706-collab/PhoneCall/releases/latest).
 2. Положите его в `%APPDATA%\.minecraft\mods` вместе с Fabric API и Plasmo Voice.
 3. Один раз в игре: клавиша **V** → вкладка **Activation** → включите активацию **Groups**.
 
@@ -81,9 +87,12 @@
 | Клавиша | Что делает |
 |---|---|
 | **K** | открыть или закрыть телефон |
+| **J** | закрепить телефон на экране (и убрать) |
 | **Y** / **N** | принять или отклонить входящий звонок |
 | **Esc** | внутри телефона — назад |
-| Мышь | нажатия по экрану 3D-телефона |
+| Мышь | нажатия по экрану 3D-телефона; в браузере зажать и потянуть — свайп |
+| Правая кнопка мыши (зажать) | с открытым телефоном — поворачивать камеру |
+| WASD, пробел, Shift, Ctrl | с открытым телефоном можно ходить (кроме момента, когда печатаете текст) |
 
 Клавиши можно поменять в настройках управления Minecraft (раздел PhoneCall).
 
@@ -100,6 +109,9 @@
 | `ringtones` | свои рингтоны — файлы **.ogg** (Опции → «Рингтон»). mp3 сначала переведите в ogg, например в Audacity |
 | `notes` | заметки, обычные текстовые файлы |
 | `deleted` | удалённые фото и заметки: они не стираются насовсем |
+| `browser-cache` | кеш и вход на сайты браузера (можно удалить — браузер просто «забудет» сайты) |
+
+Сам Chromium (~160 МБ) скачивается **один раз** при первом открытии «Браузера» и только после вашего согласия: с Maven Central в `%USERPROFILE%\.phonecall\browser`.
 
 Контакты, история и настройки хранятся в `config/phonecall-*`.
 
@@ -167,6 +179,7 @@ video:
 - Кадры получают только участники, принявшие звонок; это проверяет сервер, а не клиент.
 - Передаётся только картинка мира Minecraft без интерфейса. Никаких веб-камер и микрофона: голос идёт через Plasmo Voice, как обычно.
 - Сервер не хранит видео. Админ видит, кто с кем в звонке, но само видео не видит.
+- Браузер работает напрямую с сайтами, как обычный браузер: ни сервер Minecraft, ни мод ничего о посещённых сайтах не передают.
 
 ## 🧩 Как это устроено
 
@@ -175,13 +188,14 @@ video:
 - **Фронтальная камера** — второй проход отрисовки мира с камерой на конце вытянутой руки. Модель руки наводится точно на объектив.
 - **Видео** снимается с видеокарты сразу после отрисовки мира (без HUD), проходит «объектив телефона» (резкость, виньетка, цвет), сжимается в JPEG и уходит плагину.
 - **Свои рингтоны** декодирует встроенный в игру декодер Ogg Vorbis, звук идёт через Java Sound.
+- **Браузер** — Chromium через [JCEF](https://github.com/chromiumembedded/java-cef) ([jcefmaven](https://github.com/jcefmaven/jcefmaven)) без окна: страница рисуется в текстуру экрана телефона, мышь, колесо и клавиши передаются в Chromium. Режим сенсорного экрана включается через протокол DevTools, как «режим устройства» в Chrome.
 
 ## 🏗️ Сборка из исходников
 
 Нужен **JDK 25**.
 
 ```bash
-cd mod     && ./gradlew build   # → mod/build/libs/phonecall-0.9.0.jar
+cd mod     && ./gradlew build   # → mod/build/libs/phonecall-0.10.0.jar
 cd plugin  && ./gradlew build   # → plugin/build/libs/PhoneCallVideo-0.2.1.jar
 ```
 
@@ -198,6 +212,7 @@ java -Djava.awt.headless=true tools/TextureGen.java mod/src/main/resources/asset
 - Индикатора «кто говорит» и кнопки выключения микрофона пока нет: нужен клиентский API Plasmo Voice.
 - Если двое позвонят друг другу одновременно, оба звонка сбросятся с «занято».
 - Рингтоны только `.ogg`, mp3 не поддерживается.
+- Браузер проверен только на Windows. В Chromium из jcefmaven нет патентованных кодеков (H.264, AAC): сайты, которые отдают видео только в них, видео не покажут. YouTube (VP9/AV1) работает.
 - Звонки вдвоём проверены на своём сервере Paper 26.3; всё остальное — самотестом в одиночной игре.
 
 ## 🗺️ Планы
@@ -216,7 +231,7 @@ java -Djava.awt.headless=true tools/TextureGen.java mod/src/main/resources/asset
 
 ## 📄 Лицензия
 
-[MIT](LICENSE) © 2026 Evnuh (egrytygh)
+[MIT](LICENSE) © 2026 Evnuh (egrytygh). Сторонние библиотеки внутри мода — в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ---
 
@@ -226,13 +241,16 @@ java -Djava.awt.headless=true tools/TextureGen.java mod/src/main/resources/asset
 **PhoneCall** is a client-side Fabric mod for Minecraft 26.3 that adds a smartphone to the game:
 a 3D phone in your hand, one-click voice calls on top of Plasmo Voice groups, group calls,
 in-game video calls (the game view or a "selfie" camera, never a webcam), incoming call ringing,
-call history, contacts, a camera with gallery, notes, custom wallpapers and `.ogg` ringtones.
+call history, contacts, a camera with gallery, notes, custom wallpapers and `.ogg` ringtones,
+and a real web browser (Chromium via JCEF, downloaded once from Maven Central after you agree) with
+landscape mode, touch-style swiping, an on-screen keyboard and separate volume. The phone can be pinned
+to the screen (J), you can walk with the phone menu open and look around while holding the right mouse button.
 
 **PhoneCallVideo** is a tiny Paper 26.3 plugin that keeps calls in sync and relays JPEG video
 frames only between players who accepted the same call. It never decodes or stores frames and has
 per-player limits for frame rate, frame size and bandwidth (see `config.yml`).
 
-Install: put `phonecall-0.9.0.jar` with Fabric API and Plasmo Voice into `mods`; put
+Install: put `phonecall-0.10.0.jar` with Fabric API and Plasmo Voice into `mods`; put
 `PhoneCallVideo-0.2.1.jar` into the server's `plugins`. Build with JDK 25: `./gradlew build` in `mod/` and `plugin/`.
 
 Author: **Evnuh (egrytygh)**. License: MIT.

@@ -37,7 +37,7 @@ final class CameraApp {
     /** Видоискатель открыт: телефон на экране «Камера». */
     static boolean active() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.player != null && mc.gui.screen() instanceof PhoneScreen && PhoneScreen.cameraOpen();
+        return mc.player != null && (mc.gui.screen() instanceof PhoneScreen || PhonePin.showing()) && PhoneScreen.cameraOpen();
     }
 
     /** Звонок с включённой камерой: тогда камера одна на двоих. */

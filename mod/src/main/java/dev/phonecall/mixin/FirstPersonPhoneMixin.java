@@ -52,8 +52,8 @@ public abstract class FirstPersonPhoneMixin {
         if (!avatar.isInvisible) {
             poseStack.pushPose();
             // кулак под край телефона; когда меню открыто, телефон ближе и выше, и рука вместе с ним
-            poseStack.translate(invert * (PhoneView.ARM_DX + PhoneView.x() - PhoneView.X),
-                    PhoneView.ARM_DY + PhoneView.y() - PhoneView.Y, PhoneView.z() - PhoneView.Z);
+            poseStack.translate(invert * (PhoneView.armDx() + PhoneView.x() - PhoneView.X),
+                    PhoneView.armDy() + PhoneView.y() - PhoneView.Y, PhoneView.z() - PhoneView.Z);
             poseStack.rotateDegrees(Axis.ZP, invert * 10.0F);
             renderPlayerArm(poseStack, nodes, light, inverseArmHeight, attack, arm, playerState);
             poseStack.popPose();
@@ -68,6 +68,8 @@ public abstract class FirstPersonPhoneMixin {
         poseStack.rotateDegrees(Axis.XP, xSwing * -45.0F + PhoneView.tiltX());
         poseStack.rotateDegrees(Axis.YP, invert * (xSwing * -30.0F + PhoneView.turnY()));
         poseStack.rotateDegrees(Axis.ZP, invert * PhoneView.rollZ());
+        // горизонтально: телефон на боку (против часовой), картинка на экране повёрнута в обратную сторону
+        if (PhoneView.landscape()) poseStack.rotateDegrees(Axis.ZP, 90.0F);
         float[] corners = new float[8];
         Phone3D.submit(poseStack, nodes, light, corners);
         if (PhoneMirror.ready()) PhoneMirror.setQuad(toGui(poseStack.last().pose(), corners));
