@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "phonecall",
+  "version": "${version}",
+  "name": "PhoneCall",
+  "description": "A phone for voice and video calls on top of Plasmo Voice + pv-addon-groups (video and call sync need the PhoneCallVideo server plugin).",
+  "authors": ["Evnuh (egrytygh)"],
+  "license": "MIT",
+  "icon": "assets/phonecall/icon.png",
+  "contact": {
+    "homepage": "https://github.com/vgolovko070706-collab/PhoneCall",
+    "sources": "https://github.com/vgolovko070706-collab/PhoneCall",
+    "issues": "https://github.com/vgolovko070706-collab/PhoneCall/issues"
+  },
+  "environment": "client",
+  "mixins": ["phonecall.mixins.json"],
+  "entrypoints": {
+    "client": ["dev.phonecall.client.PhoneCallClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "plasmovoice": "*"
+  }
+}

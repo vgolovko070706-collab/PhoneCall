@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.phonecall.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "CameraAccessor",
+    "GameRendererAccessor",
+    "AvatarRendererMixin",
+    "FirstPersonPhoneMixin",
+    "GameRendererMixin",
+    "GuiRendererMixin",
+    "PlayerModelMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

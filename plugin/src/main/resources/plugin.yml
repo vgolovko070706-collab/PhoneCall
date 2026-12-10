@@ -1,0 +1,23 @@
+name: PhoneCallVideo
+version: '${version}'
+main: dev.phonecall.video.PhoneCallVideo
+api-version: '26.3'
+authors: ['Evnuh (egrytygh)']
+website: 'https://github.com/vgolovko070706-collab/PhoneCall'
+description: 'Server side of the PhoneCall mod. Keeps calls in sync and relays video frames between players in a call.'
+commands:
+  phonecall:
+    description: PhoneCall status and config reload
+    usage: /phonecall <status|reload>
+    permission: phonecall.admin
+    aliases: [phonecallvideo]
+permissions:
+  phonecall.call:
+    description: Make and receive calls from the phone
+    default: true
+  phonecall.video:
+    description: Send video in a call
+    default: true
+  phonecall.admin:
+    description: /phonecall status and reload
+    default: op
